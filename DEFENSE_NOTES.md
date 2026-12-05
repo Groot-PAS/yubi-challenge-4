@@ -1,7 +1,7 @@
 # VoiceGuard — Live Defense Notes (15 Platform Engineering Questions)
 
-### 1. What breaks first at 10x scale (~1M+ calls/day or high burst concurrency)?
-Two bottlenecks appear first:
+### 1. What breaks first at 10x benchmark throughput or 10x daily volume with burst peaks?
+100k calls/day averages only ~1.16 calls/sec, and our measured `386.6` calls/sec is already >330x above daily average. However, **at 10x the benchmark throughput (~3,800+ calls/sec), 10x daily volume under sharp burst peaks, or multi-node HA**, two bottlenecks appear first:
 - **SQLite single-writer contention**: WAL allows concurrent readers, but `BEGIN IMMEDIATE` serializes all writes through one file lock. At multi-node scale, write latency climbs and cross-host local SQLite fails.
 - **Single-process CPU saturation**: Python's GIL limits CPU-bound regex/TF-IDF execution inside one `asyncio` event loop.
 **Remedy**: Replace the in-memory `asyncio.Queue` with **Kafka (or SQS/NATS)** partitioned by `hash(call_id)` so duplicate deliveries hit the same partition; scale stateless worker pods horizontally; persist verdicts in **PostgreSQL** (`INSERT ... ON CONFLICT (call_id) DO NOTHING`) or **ClickHouse**; and maintain per-partition hash-chained audit segments periodically checkpointed into a global Merkle root.
@@ -20,8 +20,8 @@ Load policies immutably per batch/worker generation (`PolicyConfig`) tagged with
 ### 5. How do you prevent tail truncation of `audit_log.jsonl`?
 A JSONL-only hash chain cannot detect an attacker deleting the very last line. VoiceGuard writes `verdicts` and `audit_chain` inside the same atomic SQLite transaction and `verify_audit_log(log_path, db_path)` verifies both chain continuity (`seq`, `prev_hash`, `record_hash`) and exact row-count / head-hash parity against SQLite. In distributed deployments, replicate the head hash to an external WORM store (e.g., S3 Object Lock).
 
-### 6. Why did you use `CalibratedClassifierCV(method="sigmoid")` instead of `class_weight="balanced"`?
-`class_weight="balanced"` distorts predicted log-odds away from the true class prior, inflating ECE and invalidating fixed probability thresholds `[0.35, 0.75)`. Platt scaling (`method="sigmoid"`, 5-fold CV) preserves calibrated probability semantics (`Brier=0.0823`, `ECE=0.1249` on disjoint held-out data).
+### 6. Why did you use `CalibratedClassifierCV(method="sigmoid")` instead of `class_weight="balanced"`, and how good is the calibration?
+`class_weight="balanced"` distorts predicted log-odds away from the true class prior, invalidating fixed probability thresholds `[0.35, 0.75)`. Platt scaling (`method="sigmoid"`, 5-fold CV) produces **moderate out-of-sample calibration** (`ECE=0.1249`, `Brier=0.0823` on `13,680` held-out calls). That `0.1249` ECE is a known limitation caused by covariate/vocabulary shift between disjoint `TRAIN` and `HELD_OUT` n-grams, and in production would be mitigated by periodic temperature scaling on labeled audit samples.
 
 ### 7. Why did `leetspeak` recall drop to `0.9465` while homoglyphs and mixed case hit `1.0000`?
 `normalize_with_map(..., decode_leet=True)` intentionally translates `4/3/1/0/5/7` only inside tokens mixing letters and digits so pure numbers (`100%`, card digits) are not corrupted. If an obfuscated word turns every letter in a short word into digits (no ASCII letters remaining, e.g., `100` or pure-digit substitutions) or falls inside subtle wording without matching a rule, Layer 1 misses it and relies on Layer 2/3.
@@ -49,3 +49,11 @@ Luhn mod-10 rejects random 13–19 digit reference/tracking IDs that fail the ch
 
 ### 15. Why include Hypothesis property tests alongside unit tests?
 Unit tests check known examples; `@given(...)` in `test_hypothesis_redaction_never_leaks_original_pii` generates 100 randomized combinations of Unicode prefixes/suffixes, Luhn-valid cards, Aadhaar IDs, Indian phones, emails, and OTPs per run to verify redaction invariants across unseen edge formatting.
+
+### 16. Four categories scored `1.0000` F1—why should we trust this isn't overfitting or test-set leakage?
+Be completely upfront: those scores are measured on **synthetic** transcripts (`Distribution.HELD_OUT`, `eval_seed=90210` ≠ `train_seed=202601`), where `test_train_and_held_out_distributions_differ` asserts zero shared turn strings between `TRAIN` and `HELD_OUT`. Structural violations (`pii_leakage`, `missing_disclosure`, `consent_violation`, `prompt_injection`) follow clear structural invariants (Luhn checksums, opening turn windows, opt-out turn progression) that generalize across phrasing. What the synthetic generator **cannot** cover is real ASR transcription errors (homophones, dropped punctuation, background noise), multi-language code-switching, or subtle multi-turn sarcasm/coercion. Concrete proof we did not tune on `HELD_OUT` is our weakest categories: `forbidden_promises` (`recall=0.8649`, `F1=0.9276`), `abusive_tone` (`recall=0.8798`, `F1=0.9360`), `leetspeak` (`recall=0.9465`), and `ECE=0.1249`.
+
+### 17. Why do some regexes live in `rules.py` / `redaction.py` instead of `configs/policy.yaml`?
+Clean separation between **policy configuration** and **structural matching mechanics**:
+- `configs/policy.yaml` owns all domain policy definitions: rule IDs, severities, enable toggles, disclosure patterns, opt-out/farewell patterns, forbidden promise & abuse patterns, prompt-injection patterns, OTP context keywords, spelled-digit lexicon, and classifier thresholds.
+- `rules.py` and `redaction.py` hold domain-agnostic matching mechanics: Luhn checksum math, generic email/digit-run extractors (`_EMAIL_RE`, `_DIGIT_RUN_RE`, `_SPLIT_FRAGMENT_RE`), `[-35, +15]` proximity windowing, cross-turn concatenation, character offset mapping, and grammatical refusal/disclaimer/benign-ID prefix guards (`_REFUSAL_PREFIX_RE`, `_DISCLAIMER_PREFIX_RE`, `_BENIGN_NUMBER_PREFIX_RE`).

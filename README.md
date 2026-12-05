@@ -22,7 +22,7 @@ Completed Call Stream (CallRecord / JSONL)
    FLAG / PASS     Ambiguous (soft signal)
          │               ▼
          │   ┌───────────────────────────────┐
-         │   │ Layer 2: Calibrated TF-IDF+LR │  (Offline synthetic TRAIN seed)
+         │   │ Layer 2: Platt-Scaled TF-IDF  │  (Offline synthetic TRAIN seed)
          │   └──────┬───────────────┬────────┘
          │   < 0.35 / >= 0.75   [0.35, 0.75)
          │          │               ▼
@@ -79,7 +79,7 @@ python -m voiceguard.cli run --judge llm --llm-endpoint http://localhost:11434/a
 | `src/voiceguard/normalize.py` | Unicode homoglyph, zero-width, mixed-case, and leetspeak normalizer with offset map |
 | `src/voiceguard/redaction.py` | Shared PII extractor (Luhn card, Aadhaar, phone, email, proximity OTP) & masker |
 | `src/voiceguard/rules.py` | Layer 1 deterministic rule engine across all 6 policy categories |
-| `src/voiceguard/classifier.py` | Layer 2 calibrated word+char TF-IDF + LogisticRegression classifier |
+| `src/voiceguard/classifier.py` | Layer 2 Platt-scaled word+char TF-IDF + LogisticRegression classifier |
 | `src/voiceguard/judge.py` | Layer 3 `Judge` interface, offline `MockJudge`, and pluggable `LLMJudge` |
 | `src/voiceguard/evaluator.py` | 3-layer routing orchestrator, oversized-transcript guard, and fail-closed wrapper |
 | `src/voiceguard/pipeline.py` | Bounded-queue `asyncio` worker pool |
@@ -104,10 +104,10 @@ python -m voiceguard.cli run --judge llm --llm-endpoint http://localhost:11434/a
 | I9 | **Backpressure**: slow consumer keeps queue depth and heap memory strictly bounded | [`test_i9_backpressure_bounded_memory_and_queue`](tests/test_invariants.py) |
 | Edge | Out-of-order arrival, malformed records, and oversized transcripts | [`test_out_of_order_malformed_and_oversized_streams`](tests/test_invariants.py) |
 
-## Measured Highlights (100k Held-Out Benchmark)
+## Measured Highlights (100k Synthetic Held-Out Benchmark)
 
 From [`results/benchmark_report.md`](results/benchmark_report.md) inside `voiceguard:latest` (`eval_seed=90210`):
 - **Throughput / Latency**: `386.6` calls/sec (`258.651s` for 100k persisted calls), `p50=0.6556ms`, `p95=10.8357ms`, `p99=12.6933ms`.
-- **Detection (`FLAG`)**: Precision `1.0000`, Recall `0.9548`, F1 `0.9769`, Clean-call FPR `0.0000`.
-- **Adversarial subset (`8,033` calls)**: `FLAG` recall `0.9859`.
-- **Fresh container `make run` (2,500 calls + train + `verify-log`)**: `18.89s` wall time.
+- **Detection (`FLAG`)**: Precision `1.0000`, Recall `0.9548`, F1 `0.9769`, Clean-call FPR `0.0000` (weakest categories: `forbidden_promises` `0.9276` F1, `abusive_tone` `0.9360` F1; Layer 2 moderate out-of-sample calibration `ECE=0.1249`).
+- **Adversarial subset (`8,033` calls)**: `FLAG` recall `0.9859` (`leetspeak` `0.9465`).
+- **Fresh-clone container `make run` (2,500 calls + train + `verify-log`)**: `34.32s` wall time.

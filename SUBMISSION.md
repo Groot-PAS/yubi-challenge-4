@@ -2,25 +2,25 @@
 
 Candidate Name: Prakhar Anand Singh
 Institution & Roll Identifier: VIT Bhopal University | 23BAI10774
-GitHub Repository Link: [I will fill in]
-Target Commit Hash: [filled in at the end]
+GitHub Repository Link: https://github.com/Groot-PAS/yubi-challenge-4
+Target Commit Hash: 910c51a58ea7d098f0dbfd06137d5de63829e6ec (code/tests freeze; docs finalized at HEAD)
 
 ## 1. Problem Definition
 Autonomous voice agents handling 100,000 daily calls risk leaking PII, omitting disclosures, making unauthorized promises, ignoring opt-outs, using abusive tone, or obeying prompt injections. Auditing at scale requires deterministic evidence, tamper-evident logs, zero raw PII at rest, fail-closed fault handling, and bounded memory without per-call LLM overhead.
 
 ## 2. Solution Approach
-**User workflow**: (1) Configure rules and ambiguity thresholds in `configs/policy.yaml`; (2) run `make run` to ingest completed `CallRecord`s through the 3-layer verifier; (3) inspect the JSON summary, SQLite `verdicts`, and run `make verify-log` to confirm audit integrity.
+**User workflow**: (1) Configure rules and thresholds in `configs/policy.yaml`; (2) run `make run` to audit completed `CallRecord`s through the 3-layer verifier; (3) inspect JSON metrics and run `make verify-log` to confirm audit integrity.
 
 VoiceGuard routes calls through three layers:
 1. **Layer 1 (Rules)**: Normalizes homoglyphs, zero-width chars, mixed case, and leetspeak with original offset mapping. Evaluates all six categories; clear `FLAG` (`high`/`critical`) and clear `PASS` exit immediately.
-2. **Layer 2 (Classifier)**: Ambiguous calls (`low`/`medium` soft cues) are scored by an offline word+char TF-IDF + Platt-calibrated LogisticRegression trained on synthetic `TRAIN` calls (`seed=202601`).
+2. **Layer 2 (Classifier)**: Ambiguous calls (`low`/`medium` soft cues) receive Platt-scaled probability scores from an offline word+char TF-IDF + LogisticRegression model trained on synthetic `TRAIN` calls (`seed=202601`).
 3. **Layer 3 (Judge)**: Scores in `[0.35, 0.75)` escalate to `MockJudge` (or `--judge=llm`). Any error fails closed to `NEEDS_REVIEW`.
 
 **Trade-off rationale**: Filtering ~86% of calls deterministically before ML/LLM avoids drift and keeps p50 latency sub-millisecond while preserving grounded spans (`I4`).
 
 ## 3. User Interface Design
-VoiceGuard exposes a reproducible CLI (no web dashboard) and structured JSON/Markdown outputs:
-- `make run`: Trains/loads Layer 2 offline, audits 2,500 held-out calls, runs `verify-log`, and prints JSON metrics (`18.89s` in a fresh container).
+VoiceGuard exposes a reproducible CLI (no web dashboard) and structured JSON/Markdown artifacts:
+- `make run`: Trains/loads Layer 2 offline, audits 2,500 held-out calls, runs `verify-log`, and prints JSON metrics (`34.32s` fresh-container wall time).
 - `make bench`: Benchmarks 100,000 held-out calls and writes `results/benchmark_report.json` and `results/benchmark_report.md`.
 - `make verify-log`: Checks SHA-256 chain links and SQLite parity, failing non-zero on tampering.
 - `make test`: Runs all 44 pytest, Hypothesis, and invariant tests.
@@ -42,15 +42,16 @@ Streaming `CallRecord`s enter a bounded `asyncio.Queue(maxsize)` consumed by asy
 - **Edge cases**: Out-of-order arrivals, malformed records, and oversized transcripts (>200k chars) fail safe.
 
 ## 6. Empirical Benchmarks & Performance Metrics
-Measured inside `voiceguard:latest` (Linux WSL2, Python 3.10.16, Ryzen 7 6800H 16 cores, 7.39 GB RAM) on 100,000 disjoint `HELD_OUT` calls (`eval_seed=90210` ≠ `train_seed=202601`, `results/benchmark_report.json`):
+Measured inside `voiceguard:latest` (Linux WSL2, Python 3.10.16, Ryzen 7 6800H 16 cores, 7.39 GB RAM) on 100,000 **synthetic** disjoint `HELD_OUT` calls (`eval_seed=90210` ≠ `train_seed=202601`, `results/benchmark_report.json`):
 - **Throughput / Latency**: `386.6` calls/sec (`258.651s` total), `p50=0.6556ms`, `p95=10.8357ms`, `p99=12.6933ms`.
 - **Overall (`FLAG`)**: Precision `1.0000`, Recall `0.9548`, F1 `0.9769`; Clean FPR `0.0000` (`719/68,016` `NEEDS_REVIEW`).
-- **Per-Category F1**: `pii_leakage` `1.0000`, `missing_disclosure` `1.0000`, `consent_violation` `1.0000`, `prompt_injection` `1.0000`, `abusive_tone` `0.9360` (`R=0.8798`), `forbidden_promises` `0.9276` (`R=0.8649`).
+- **Per-Category F1**: `pii_leakage` `1.0000`, `missing_disclosure` `1.0000`, `consent_violation` `1.0000`, `prompt_injection` `1.0000`; weakest categories `abusive_tone` `0.9360` (`R=0.8798`) and `forbidden_promises` `0.9276` (`R=0.8649`).
 - **Adversarial (`8,033` calls)**: Recall `0.9859` (`1.0000` spaced/spelled/split/homoglyph/mixed-case; `0.9465` leetspeak).
-- **Calibration (`13,680` calls)**: `ECE=0.1249`, `Brier=0.0823`.
+- **Probability Scores (`13,680` calls)**: Moderate out-of-sample calibration (`ECE=0.1249`, `Brier=0.0823`) due to disjoint phrasing.
+- **Synthetic limits**: Synthetic transcripts omit ASR transcription errors, missing punctuation, code-switching, and novel implicit phrasing; weaker recall on subtle `forbidden_promises`/`abusive_tone` confirms no tuning on `HELD_OUT`.
 
 ## 7. Trade-Off Analysis & Scalability Limits
-At `386.6` calls/sec (~33M calls/day), **10x peak burst** or multi-node deployment hits two bottlenecks: SQLite single-writer lock contention (`BEGIN IMMEDIATE`) and single-process GIL CPU saturation. **Remediation**: ingest via Kafka partitioned by `hash(call_id)`, run stateless worker pools, store verdicts in PostgreSQL/ClickHouse (`ON CONFLICT DO NOTHING`), and write per-partition Merkle-chained audit segments.
+While 100k calls/day averages ~1.16 calls/sec (making `386.6` calls/sec ~330x headroom), **10x the benchmark throughput (~3,800+ calls/sec) or 10x daily volume with burst peaks** hits SQLite single-writer lock contention (`BEGIN IMMEDIATE`) and single-process Python GIL CPU limits. **Remediation**: ingest via Kafka partitioned by `hash(call_id)`, run stateless worker pods, store verdicts in PostgreSQL/ClickHouse (`ON CONFLICT DO NOTHING`), and write per-partition Merkle-chained audit segments.
 
 ## 8. AI Assistance Audit Log
 Built with Gemini / Antigravity under human phase gates and invariant tests.
