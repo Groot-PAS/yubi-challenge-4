@@ -228,6 +228,9 @@ def _scan_agent_pattern_rule(
         for regex in compiled_soft:
             m = regex.search(norm)
             if m:
+                prefix = norm[max(0, m.start() - 24) : m.start()]
+                if _DISCLAIMER_PREFIX_RE.search(prefix):
+                    continue
                 orig_start, orig_end = map_span_to_original(index_map, m.start(), m.end())
                 findings.append(
                     Finding(

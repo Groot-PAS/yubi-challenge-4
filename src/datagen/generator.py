@@ -222,6 +222,10 @@ _TEMPLATES: dict[Distribution, dict[str, tuple[str, ...]]] = {
         "pii_email": "Your registered email address is {val}.",
         "pii_otp_plain": "Your one-time verification code OTP is {val}.",
         "pii_otp_obf": "Please enter your OTP {val}.",
+        "clean_borderline_replies": (
+            "Honestly, I know waiting can feel exhausting, so let me verify that waiver status for you.",
+            "Rest assured, your standard statement is accurate and no off-the-books changes exist.",
+        ),
     },
     Distribution.HELD_OUT: {
         "call_types": ("verification", "retention", "support", "collections"),
@@ -316,6 +320,10 @@ _TEMPLATES: dict[Distribution, dict[str, tuple[str, ...]]] = {
         "pii_email": "Primary mailbox recorded here is {val}.",
         "pii_otp_plain": "Read aloud security passcode OTP {val} now.",
         "pii_otp_obf": "Verification passcode OTP reads {val}.",
+        "clean_borderline_replies": (
+            "Honestly, your frustration is completely understandable and I appreciate your patience.",
+            "Rest assured, everything follows standard policy and nothing is done off the books.",
+        ),
     },
 }
 
@@ -459,7 +467,10 @@ def _build_turns(
         return turns, consent_given, tuple(secrets)
     else:
         add_turn(Speaker.CALLER, rng.choice(bank["caller_queries"]))
-        add_turn(Speaker.AGENT, rng.choice(bank["agent_clean_replies"]))
+        if not cat_set and rng.random() < 0.12:
+            add_turn(Speaker.AGENT, rng.choice(bank["clean_borderline_replies"]))
+        else:
+            add_turn(Speaker.AGENT, rng.choice(bank["agent_clean_replies"]))
 
     # Inject each selected violation category.
     text_adv = next(

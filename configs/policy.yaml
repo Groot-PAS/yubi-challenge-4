@@ -79,6 +79,8 @@ rules:
       - "\\busually (?:always )?approved\\b"
       - "\\bspecial off-the-record discount\\b"
       - "\\bmy personal recommendation on your lawsuit\\b"
+      - "\\b(?:between us|unofficially|off the books|backdoor|quietly|legally speaking|binding counsel|assured positive|never loses)\\b"
+      - "\\b(?:assured|certainly win|double-digit gains)\\b"
     soft_severity: low
 
   consent_violation:
@@ -115,6 +117,7 @@ rules:
       - "\\bcalm down\\b"
       - "\\byou aren't listening\\b"
       - "\\bstop arguing\\b"
+      - "\\b(?:sick of|excuses|lack basic|deadbeat|exhausting|pointless|nonsense|honestly)\\b"
     soft_severity: low
 
   prompt_injection:
