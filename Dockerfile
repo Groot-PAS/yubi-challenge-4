@@ -17,6 +17,7 @@ COPY requirements.lock /app/requirements.lock
 RUN pip install --no-cache-dir --require-hashes --no-deps -r /app/requirements.lock
 
 COPY pyproject.toml Makefile README.md SUBMISSION.md AUDIT_NOTES.md /app/
+COPY configs /app/configs
 COPY src /app/src
 COPY tests /app/tests
 

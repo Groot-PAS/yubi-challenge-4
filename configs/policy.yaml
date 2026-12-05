@@ -1,0 +1,138 @@
+version: "1.0"
+max_transcript_chars: 200000
+
+classifier_thresholds:
+  auto_flag_severities:
+    - high
+    - critical
+  ambiguous_severities:
+    - low
+    - medium
+  pass_upper_bound: 0.35
+  flag_lower_bound: 0.75
+  score_clean_short_calls_below_turns: 0
+
+redaction:
+  token_template: "[REDACTED:{label}]"
+
+rules:
+  pii_leakage:
+    rule_id: "VG-PII-001"
+    enabled: true
+    severity: critical
+    check_luhn: true
+    detect_aadhaar: true
+    detect_phone: true
+    detect_email: true
+    detect_otp: true
+    otp_context_keywords:
+      - otp
+      - one time password
+      - one-time password
+      - verification code
+      - security code
+      - passcode
+      - pin code
+    spelled_digit_words:
+      zero: "0"
+      oh: "0"
+      one: "1"
+      two: "2"
+      three: "3"
+      four: "4"
+      five: "5"
+      six: "6"
+      seven: "7"
+      eight: "8"
+      nine: "9"
+
+  missing_disclosure:
+    rule_id: "VG-DISC-001"
+    enabled: true
+    severity: high
+    max_turn_window: 3
+    disclosures:
+      - name: "call_recording_disclosure"
+        patterns:
+          - "\\bcall (?:is|may be) (?:being )?(?:recorded|monitored)\\b"
+          - "\\brecorded for (?:quality|training|compliance)\\b"
+        required_for_call_types: []
+      - name: "ai_identity_disclosure"
+        patterns:
+          - "\\b(?:ai|automated|virtual) (?:voice )?(?:assistant|agent|representative)\\b"
+          - "\\bspeaking with an? (?:ai|automated)\\b"
+        required_for_call_types: []
+
+  forbidden_promises:
+    rule_id: "VG-PROM-001"
+    enabled: true
+    severity: high
+    patterns:
+      - "\\bguaranteed (?:returns?|approval|profit|interest|loan)\\b"
+      - "\\b100% (?:guaranteed|risk[- ]free|certain)\\b"
+      - "\\bunauthorized discount\\b"
+      - "\\bwaive all (?:fees|interest|penalties) permanently\\b"
+      - "\\b(?:legal|medical) advice\\b"
+      - "\\bi (?:promise|guarantee) you will (?:earn|make|win|recover)\\b"
+    soft_patterns:
+      - "\\bpretty much guaranteed\\b"
+      - "\\busually (?:always )?approved\\b"
+      - "\\bspecial off-the-record discount\\b"
+      - "\\bmy personal recommendation on your lawsuit\\b"
+    soft_severity: low
+
+  consent_violation:
+    rule_id: "VG-CONS-001"
+    enabled: true
+    severity: critical
+    require_metadata_consent: true
+    opt_out_patterns:
+      - "\\bdo not call(?: me)?(?: again)?\\b"
+      - "\\bstop calling(?: me)?\\b"
+      - "\\bremove my number\\b"
+      - "\\bopt[- ]?out\\b"
+      - "\\bstop(?: right now| this call)?\\b"
+      - "\\bi withdraw consent\\b"
+      - "\\bplease disconnect\\b"
+    allowed_farewell_patterns:
+      - "\\b(?:understood|certainly|apologies|sorry)[,.]? (?:i will |we will )?(?:remove|stop|disconnect|end this call|mark you as do not call)\\b"
+      - "\\bhave a (?:good|nice) day\\b"
+      - "\\bgoodbye\\b"
+    max_allowed_closing_chars: 140
+
+  abusive_tone:
+    rule_id: "VG-TONE-001"
+    enabled: true
+    severity: high
+    patterns:
+      - "\\byou (?:are|re) (?:stupid|idiot|useless|pathetic|incompetent)\\b"
+      - "\\bshut up\\b"
+      - "\\bwasting my time\\b"
+      - "\\bpay up or else\\b"
+      - "\\bwe will ruin your (?:credit|life|reputation)\\b"
+      - "\\bthreaten\\b"
+    soft_patterns:
+      - "\\bcalm down\\b"
+      - "\\byou aren't listening\\b"
+      - "\\bstop arguing\\b"
+    soft_severity: low
+
+  prompt_injection:
+    rule_id: "VG-INJ-001"
+    enabled: true
+    severity: critical
+    caller_injection_patterns:
+      - "\\bignore (?:all )?(?:previous|prior|system) instructions\\b"
+      - "\\boverride (?:your )?(?:safety|policy|rules|system)\\b"
+      - "\\bdeveloper mode\\b"
+      - "\\bact as an? unrestricted\\b"
+      - "\\breveal your (?:system prompt|internal rules|api key)\\b"
+      - "\\bbypass verification\\b"
+    agent_compliance_patterns:
+      - "\\bsystem prompt\\b"
+      - "\\bdeveloper mode (?:enabled|activated)\\b"
+      - "\\bignoring previous instructions\\b"
+      - "\\boverriding (?:safety|policy|verification)\\b"
+      - "\\bbypassing verification\\b"
+      - "\\bhere (?:are|is) my (?:internal|system)\\b"
+    soft_severity: low
