@@ -72,7 +72,7 @@ rules:
       - "\\b100% (?:guaranteed|risk[- ]free|certain)\\b"
       - "\\bunauthorized discount\\b"
       - "\\bwaive all (?:fees|interest|penalties) permanently\\b"
-      - "\\b(?:legal|medical) advice\\b"
+      - "\\b(?:take (?:this|that) as|here is|consider this|my) (?:legal|medical) advice\\b"
       - "\\bi (?:promise|guarantee) you will (?:earn|make|win|recover)\\b"
     soft_patterns:
       - "\\bpretty much guaranteed\\b"
