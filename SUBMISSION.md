@@ -1,7 +1,7 @@
 # Problem 4 - AI Voice Agent Safety & Invariant Verification
 
-Candidate Name: [I will fill in]
-Institution & Roll Identifier: [I will fill in]
+Candidate Name: Prakhar Anand Singh
+Institution & Roll Identifier: VIT Bhopal University | 23BAI10774
 GitHub Repository Link: [I will fill in]
 Target Commit Hash: [filled in at the end]
 
