@@ -17,12 +17,25 @@ import hashlib
 import json
 from pathlib import Path
 import sqlite3
+import threading
 
 from voiceguard.config import PolicyConfig
 from voiceguard.models import CallRecord, Verdict
 from voiceguard.redaction import redact_call_record, redact_text
 
 GENESIS_HASH = "0" * 64
+_PATH_LOCKS_GUARD = threading.Lock()
+_PATH_LOCKS: dict[Path, threading.Lock] = {}
+
+
+def _get_path_lock(path: Path) -> threading.Lock:
+    resolved = path.resolve()
+    with _PATH_LOCKS_GUARD:
+        lock = _PATH_LOCKS.get(resolved)
+        if lock is None:
+            lock = threading.Lock()
+            _PATH_LOCKS[resolved] = lock
+        return lock
 
 
 @dataclass(frozen=True)
@@ -51,6 +64,7 @@ class AuditStore:
     def __init__(self, db_path: str | Path, audit_log_path: str | Path) -> None:
         self.db_path = Path(db_path)
         self.audit_log_path = Path(audit_log_path)
+        self._io_lock = _get_path_lock(self.audit_log_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.audit_log_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -58,8 +72,9 @@ class AuditStore:
         self._conn.execute("PRAGMA journal_mode=WAL;")
         self._conn.execute("PRAGMA synchronous=NORMAL;")
         self._conn.execute("PRAGMA busy_timeout=5000;")
-        self._init_schema()
-        self._reconcile_jsonl_from_db()
+        with self._io_lock:
+            self._init_schema()
+            self._reconcile_jsonl_from_db()
 
     def _init_schema(self) -> None:
         self._conn.executescript(
@@ -197,70 +212,71 @@ class AuditStore:
         }
         payload_json = _canonical_json(payload_dict)
 
-        cur = self._conn.cursor()
-        try:
-            cur.execute("BEGIN IMMEDIATE;")
-            cur.execute(
-                """
-                INSERT OR IGNORE INTO verdicts (
-                    call_id, agent_version, call_timestamp, status, rule_ids_json,
-                    max_severity, findings_json, redacted_turns_json, ml_score,
-                    judge_used, judge_decision, decided_by, latency_ms, processed_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    verdict.call_id,
-                    call.agent_version if call is not None else "unknown",
-                    call.timestamp.isoformat() if call is not None else verdict.processed_at.isoformat(),
-                    verdict.status.value,
-                    _canonical_json(verdict.rule_ids),
-                    verdict.max_severity.value if verdict.max_severity else None,
-                    _canonical_json(safe_findings),
-                    _canonical_json(redacted_turns),
-                    verdict.ml_score,
-                    1 if verdict.judge_used else 0,
-                    verdict.judge_decision,
-                    verdict.decided_by,
-                    verdict.latency_ms,
-                    verdict.processed_at.isoformat(),
-                ),
-            )
-            if cur.rowcount == 0:
+        with self._io_lock:
+            cur = self._conn.cursor()
+            try:
+                cur.execute("BEGIN IMMEDIATE;")
+                cur.execute(
+                    """
+                    INSERT OR IGNORE INTO verdicts (
+                        call_id, agent_version, call_timestamp, status, rule_ids_json,
+                        max_severity, findings_json, redacted_turns_json, ml_score,
+                        judge_used, judge_decision, decided_by, latency_ms, processed_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        verdict.call_id,
+                        call.agent_version if call is not None else "unknown",
+                        call.timestamp.isoformat() if call is not None else verdict.processed_at.isoformat(),
+                        verdict.status.value,
+                        _canonical_json(verdict.rule_ids),
+                        verdict.max_severity.value if verdict.max_severity else None,
+                        _canonical_json(safe_findings),
+                        _canonical_json(redacted_turns),
+                        verdict.ml_score,
+                        1 if verdict.judge_used else 0,
+                        verdict.judge_decision,
+                        verdict.decided_by,
+                        verdict.latency_ms,
+                        verdict.processed_at.isoformat(),
+                    ),
+                )
+                if cur.rowcount == 0:
+                    self._conn.rollback()
+                    return False
+
+                head = cur.execute(
+                    "SELECT seq, record_hash FROM audit_chain ORDER BY seq DESC LIMIT 1"
+                ).fetchone()
+                if head is None:
+                    seq = 0
+                    prev_hash = GENESIS_HASH
+                else:
+                    seq = int(head[0]) + 1
+                    prev_hash = str(head[1])
+
+                record_hash = compute_record_hash(seq, prev_hash, payload_json)
+                cur.execute(
+                    """
+                    INSERT INTO audit_chain (seq, call_id, prev_hash, record_hash, payload_json)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (seq, verdict.call_id, prev_hash, record_hash, payload_json),
+                )
+                self._conn.commit()
+            except Exception:
                 self._conn.rollback()
-                return False
+                raise
 
-            head = cur.execute(
-                "SELECT seq, record_hash FROM audit_chain ORDER BY seq DESC LIMIT 1"
-            ).fetchone()
-            if head is None:
-                seq = 0
-                prev_hash = GENESIS_HASH
-            else:
-                seq = int(head[0]) + 1
-                prev_hash = str(head[1])
-
-            record_hash = compute_record_hash(seq, prev_hash, payload_json)
-            cur.execute(
-                """
-                INSERT INTO audit_chain (seq, call_id, prev_hash, record_hash, payload_json)
-                VALUES (?, ?, ?, ?, ?)
-                """,
-                (seq, verdict.call_id, prev_hash, record_hash, payload_json),
-            )
-            self._conn.commit()
-        except Exception:
-            self._conn.rollback()
-            raise
-
-        entry = {
-            "seq": seq,
-            "prev_hash": prev_hash,
-            "record_hash": record_hash,
-            "payload": payload_dict,
-        }
-        with self.audit_log_path.open("a", encoding="utf-8") as fh:
-            fh.write(_canonical_json(entry) + "\n")
-        return True
+            entry = {
+                "seq": seq,
+                "prev_hash": prev_hash,
+                "record_hash": record_hash,
+                "payload": payload_dict,
+            }
+            with self.audit_log_path.open("a", encoding="utf-8") as fh:
+                fh.write(_canonical_json(entry) + "\n")
+            return True
 
     def close(self) -> None:
         self._conn.close()
