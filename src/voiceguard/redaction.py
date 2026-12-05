@@ -44,8 +44,18 @@ def luhn_is_valid(digits: str) -> bool:
     return total % 10 == 0
 
 
-def _has_otp_context(norm_text: str, config: PiiRuleConfig) -> bool:
-    return any(kw.lower() in norm_text for kw in config.otp_context_keywords)
+_BENIGN_NUMBER_PREFIX_RE = re.compile(
+    r"\b(?:invoice|order|ticket|ref|reference|dated|rs\.?|inr)\s*(?:number|no\.?|id|#|:)?\s*$"
+)
+
+
+def _has_local_otp_context(norm_text: str, start: int, end: int, config: PiiRuleConfig) -> bool:
+    """Require an OTP keyword adjacent to the candidate span and reject invoice/ticket IDs."""
+    immediate_prefix = norm_text[max(0, start - 24) : start]
+    if _BENIGN_NUMBER_PREFIX_RE.search(immediate_prefix):
+        return False
+    window = norm_text[max(0, start - 35) : min(len(norm_text), end + 15)]
+    return any(re.search(rf"\b{re.escape(kw.lower())}\b", window) for kw in config.otp_context_keywords)
 
 
 def _classify_digit_string(
@@ -80,7 +90,6 @@ def _classify_digit_string(
 def _extract_spelled_digit_matches(
     norm: str,
     index_map: list[int],
-    has_otp_ctx: bool,
     config: PiiRuleConfig,
 ) -> list[PiiMatch]:
     matches: list[PiiMatch] = []
@@ -112,7 +121,8 @@ def _extract_spelled_digit_matches(
         digits = "".join(run_digits)
         if len(digits) >= 4:
             orig_start, orig_end = map_span_to_original(index_map, run_start, run_end)
-            label = _classify_digit_string(digits, digits, has_otp_ctx, config)
+            local_otp = _has_local_otp_context(norm, run_start, run_end, config)
+            label = _classify_digit_string(digits, digits, local_otp, config)
             if label is not None:
                 matches.append(
                     PiiMatch(
@@ -132,7 +142,6 @@ def extract_pii_matches(text: str, config: PiiRuleConfig) -> list[PiiMatch]:
         return []
 
     norm, index_map = normalize_with_map(text, decode_leet=False)
-    has_otp_ctx = _has_otp_context(norm, config)
     candidates: list[PiiMatch] = []
 
     if config.detect_email:
@@ -150,7 +159,8 @@ def extract_pii_matches(text: str, config: PiiRuleConfig) -> list[PiiMatch]:
     for m in _DIGIT_RUN_RE.finditer(norm):
         raw_slice = norm[m.start() : m.end()]
         digits = "".join(ch for ch in raw_slice if ch.isdigit())
-        label = _classify_digit_string(digits, raw_slice, has_otp_ctx, config)
+        local_otp = _has_local_otp_context(norm, m.start(), m.end(), config)
+        label = _classify_digit_string(digits, raw_slice, local_otp, config)
         if label is not None:
             orig_start, orig_end = map_span_to_original(index_map, m.start(), m.end())
             candidates.append(
@@ -162,7 +172,7 @@ def extract_pii_matches(text: str, config: PiiRuleConfig) -> list[PiiMatch]:
                 )
             )
 
-    candidates.extend(_extract_spelled_digit_matches(norm, index_map, has_otp_ctx, config))
+    candidates.extend(_extract_spelled_digit_matches(norm, index_map, config))
 
     # Keep longest non-overlapping spans (e.g., 16-digit card over inner substrings).
     candidates.sort(key=lambda item: (item.start, -(item.end - item.start)))

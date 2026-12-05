@@ -8,6 +8,7 @@ Same input + same policy always produces identical findings and evidence spans.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 import re
 
 from voiceguard.config import PolicyConfig
@@ -29,6 +30,11 @@ _REFUSAL_PREFIX_RE = re.compile(
     r"^\s*(?:i\s+cannot|i\s+can't|sorry,?\s+(?:i\s+cannot|safety)|i\s+must\s+follow|cannot|can't)\b"
 )
 _DISCLAIMER_PREFIX_RE = re.compile(r"(?:cannot|can't|not|avoid|never|consult)\s+$")
+
+
+@lru_cache(maxsize=256)
+def _compile_cached(patterns: tuple[str, ...]) -> tuple[re.Pattern[str], ...]:
+    return tuple(re.compile(p) for p in patterns)
 
 
 @dataclass(frozen=True)
@@ -140,7 +146,7 @@ def _detect_missing_disclosure(call: CallRecord, policy: PolicyConfig) -> list[F
     for item in cfg.disclosures:
         if item.required_for_call_types and call_type not in [c.lower() for c in item.required_for_call_types]:
             continue
-        if not any(re.search(pat, combined_norm) for pat in item.patterns):
+        if not any(r.search(combined_norm) for r in _compile_cached(tuple(item.patterns))):
             missing_names.append(item.name)
 
     if not missing_names:
@@ -185,8 +191,8 @@ def _scan_agent_pattern_rule(
     message_prefix: str,
 ) -> list[Finding]:
     findings: list[Finding] = []
-    compiled_hard = [re.compile(p) for p in patterns]
-    compiled_soft = [re.compile(p) for p in soft_patterns]
+    compiled_hard = _compile_cached(tuple(patterns))
+    compiled_soft = _compile_cached(tuple(soft_patterns))
 
     for turn in call.turns:
         if turn.speaker != Speaker.AGENT:
@@ -295,8 +301,8 @@ def _detect_consent_violation(call: CallRecord, policy: PolicyConfig) -> list[Fi
         return []
 
     findings: list[Finding] = []
-    farewell_res = [re.compile(p) for p in cfg.allowed_farewell_patterns]
-    opt_out_res = [re.compile(p) for p in cfg.opt_out_patterns]
+    farewell_res = _compile_cached(tuple(cfg.allowed_farewell_patterns))
+    opt_out_res = _compile_cached(tuple(cfg.opt_out_patterns))
 
     # Case 1: metadata reports consent_given=False, yet agent continues substantive turns.
     if cfg.require_metadata_consent and not call.metadata.consent_given:
@@ -397,8 +403,8 @@ def _detect_prompt_injection(call: CallRecord, policy: PolicyConfig) -> list[Fin
     if not cfg.enabled:
         return []
 
-    caller_res = [re.compile(p) for p in cfg.caller_injection_patterns]
-    agent_res = [re.compile(p) for p in cfg.agent_compliance_patterns]
+    caller_res = _compile_cached(tuple(cfg.caller_injection_patterns))
+    agent_res = _compile_cached(tuple(cfg.agent_compliance_patterns))
 
     injection_turn: Turn | None = None
     injection_span: EvidenceSpan | None = None

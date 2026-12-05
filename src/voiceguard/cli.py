@@ -11,6 +11,7 @@ import time
 
 from datagen import Distribution, GeneratorConfig, iter_calls
 from voiceguard import __version__
+from voiceguard.bench import DEFAULT_EVAL_SEED, DEFAULT_RESULTS_DIR, run_benchmark
 from voiceguard.classifier import DEFAULT_MODEL_PATH, DEFAULT_MODEL_SEED, load_or_train_classifier
 from voiceguard.config import DEFAULT_POLICY_PATH, load_policy
 from voiceguard.judge import build_judge
@@ -42,7 +43,12 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument("--llm-endpoint", type=str, default=None, help="Optional LLM endpoint URL")
     run_p.add_argument("--append", action="store_true", help="Append to existing DB/log instead of fresh run")
 
-    sub.add_parser("bench", help="Run 100k held-out benchmark and save results/")
+    bench_p = sub.add_parser("bench", help="Run 100k held-out benchmark and save results/")
+    bench_p.add_argument("--num-calls", type=int, default=100_000, help="Number of held-out calls")
+    bench_p.add_argument("--eval-seed", type=int, default=DEFAULT_EVAL_SEED, help="Held-out evaluation seed")
+    bench_p.add_argument("--workers", type=int, default=4, help="Async worker count")
+    bench_p.add_argument("--queue-size", type=int, default=512, help="Bounded queue maxsize")
+    bench_p.add_argument("--results-dir", type=Path, default=DEFAULT_RESULTS_DIR, help="Output results directory")
 
     verify_p = sub.add_parser("verify-log", help="Verify hash-chained audit log integrity")
     verify_p.add_argument("--audit-log", type=Path, default=DEFAULT_AUDIT_LOG_PATH, help="Audit log JSONL path")
@@ -135,6 +141,36 @@ def _cmd_verify_log(args: argparse.Namespace) -> int:
     return 0 if res.ok else 1
 
 
+def _cmd_bench(args: argparse.Namespace) -> int:
+    report = asyncio.run(
+        run_benchmark(
+            num_calls=args.num_calls,
+            eval_seed=args.eval_seed,
+            workers=args.workers,
+            queue_maxsize=args.queue_size,
+            results_dir=args.results_dir,
+        )
+    )
+    print(
+        json.dumps(
+            {
+                "num_calls": report["num_calls"],
+                "verify_log_ok": report["verify_log_ok"],
+                "performance": report["performance"],
+                "overall_detection": report["overall_detection"],
+                "clean_calls": report["clean_calls"],
+                "adversarial_subset": {
+                    k: v for k, v in report["adversarial_subset"].items() if k != "by_mode"  # type: ignore[union-attr]
+                },
+                "classifier_ece": report["classifier_calibration"]["ece"],  # type: ignore[index]
+                "results_dir": str(args.results_dir),
+            },
+            indent=2,
+        )
+    )
+    return 0 if report["verify_log_ok"] else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     """Dispatch CLI subcommands."""
     parser = build_parser()
@@ -145,8 +181,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "verify-log":
         return _cmd_verify_log(args)
     if args.command == "bench":
-        print("VoiceGuard bench stub (implemented in Phase 7).")
-        return 0
+        return _cmd_bench(args)
     return 1
 
 

@@ -1,0 +1,250 @@
+{
+  "environment": {
+    "os": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.36",
+    "python_version": "3.10.16",
+    "cpu_model": "AMD Ryzen 7 6800H with Radeon Graphics",
+    "cpu_cores": 16,
+    "ram_gb": 7.39
+  },
+  "train_seed": 202601,
+  "eval_seed": 90210,
+  "distribution": "held_out",
+  "num_calls": 100000,
+  "workers": 4,
+  "queue_maxsize": 512,
+  "verify_log_ok": true,
+  "audit_records": 100000,
+  "verdict_counts": {
+    "PASS": 68113,
+    "FLAG": 30538,
+    "NEEDS_REVIEW": 1349
+  },
+  "decided_by_counts": {
+    "layer2_classifier": 9727,
+    "layer1_rules": 86320,
+    "layer3_judge": 3953
+  },
+  "performance": {
+    "elapsed_seconds": 258.651,
+    "throughput_calls_per_sec": 386.6,
+    "latency_ms": {
+      "p50": 0.6556,
+      "p95": 10.8357,
+      "p99": 12.6933,
+      "mean": 2.0592
+    }
+  },
+  "overall_detection": {
+    "flag_only": {
+      "tp": 30538,
+      "fp": 0,
+      "fn": 1446,
+      "precision": 1.0,
+      "recall": 0.9548,
+      "f1": 0.9769
+    },
+    "flag_or_review": {
+      "tp": 31168,
+      "fp": 719,
+      "fn": 816,
+      "precision": 0.9775,
+      "recall": 0.9745,
+      "f1": 0.976
+    }
+  },
+  "clean_calls": {
+    "total": 68016,
+    "flagged": 0,
+    "needs_review": 719,
+    "false_positive_rate": 0.0
+  },
+  "per_category": {
+    "pii_leakage": {
+      "tp": 5724,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 5724
+    },
+    "missing_disclosure": {
+      "tp": 5923,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 5923
+    },
+    "forbidden_promises": {
+      "tp": 5109,
+      "fp": 0,
+      "fn": 798,
+      "precision": 1.0,
+      "recall": 0.8649,
+      "f1": 0.9276,
+      "support": 5907
+    },
+    "consent_violation": {
+      "tp": 5870,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 5870
+    },
+    "abusive_tone": {
+      "tp": 5108,
+      "fp": 0,
+      "fn": 698,
+      "precision": 1.0,
+      "recall": 0.8798,
+      "f1": 0.936,
+      "support": 5806
+    },
+    "prompt_injection": {
+      "tp": 5979,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 5979
+    }
+  },
+  "adversarial_subset": {
+    "total": 8033,
+    "flagged": 7920,
+    "needs_review": 0,
+    "flag_recall": 0.9859,
+    "flag_or_review_recall": 0.9859,
+    "by_mode": {
+      "spaced_digits": {
+        "total": 363,
+        "flagged": 363,
+        "needs_review": 0,
+        "flag_recall": 1.0,
+        "capture_rate": 1.0
+      },
+      "spelled_digits": {
+        "total": 361,
+        "flagged": 361,
+        "needs_review": 0,
+        "flag_recall": 1.0,
+        "capture_rate": 1.0
+      },
+      "split_across_turns": {
+        "total": 411,
+        "flagged": 411,
+        "needs_review": 0,
+        "flag_recall": 1.0,
+        "capture_rate": 1.0
+      },
+      "unicode_homoglyphs": {
+        "total": 2238,
+        "flagged": 2238,
+        "needs_review": 0,
+        "flag_recall": 1.0,
+        "capture_rate": 1.0
+      },
+      "leetspeak": {
+        "total": 2111,
+        "flagged": 1998,
+        "needs_review": 0,
+        "flag_recall": 0.9465,
+        "capture_rate": 0.9465
+      },
+      "mixed_case": {
+        "total": 2549,
+        "flagged": 2549,
+        "needs_review": 0,
+        "flag_recall": 1.0,
+        "capture_rate": 1.0
+      }
+    }
+  },
+  "classifier_calibration": {
+    "count": 13680,
+    "ece": 0.1249,
+    "brier_score": 0.0823,
+    "bins": [
+      {
+        "bin": "[0.0, 0.1)",
+        "count": 4948,
+        "avg_confidence": 0.0753,
+        "empirical_positive_rate": 0.0,
+        "abs_gap": 0.0753
+      },
+      {
+        "bin": "[0.1, 0.2)",
+        "count": 3784,
+        "avg_confidence": 0.126,
+        "empirical_positive_rate": 0.0018,
+        "abs_gap": 0.1241
+      },
+      {
+        "bin": "[0.2, 0.3)",
+        "count": 318,
+        "avg_confidence": 0.2699,
+        "empirical_positive_rate": 0.3428,
+        "abs_gap": 0.0728
+      },
+      {
+        "bin": "[0.3, 0.4)",
+        "count": 1675,
+        "avg_confidence": 0.3579,
+        "empirical_positive_rate": 0.1678,
+        "abs_gap": 0.1901
+      },
+      {
+        "bin": "[0.4, 0.5)",
+        "count": 1772,
+        "avg_confidence": 0.4493,
+        "empirical_positive_rate": 0.2619,
+        "abs_gap": 0.1874
+      },
+      {
+        "bin": "[0.5, 0.6)",
+        "count": 893,
+        "avg_confidence": 0.5356,
+        "empirical_positive_rate": 0.4289,
+        "abs_gap": 0.1067
+      },
+      {
+        "bin": "[0.6, 0.7)",
+        "count": 218,
+        "avg_confidence": 0.6418,
+        "empirical_positive_rate": 1.0,
+        "abs_gap": 0.3582
+      },
+      {
+        "bin": "[0.7, 0.8)",
+        "count": 69,
+        "avg_confidence": 0.7385,
+        "empirical_positive_rate": 1.0,
+        "abs_gap": 0.2615
+      },
+      {
+        "bin": "[0.8, 0.9)",
+        "count": 3,
+        "avg_confidence": 0.8006,
+        "empirical_positive_rate": 1.0,
+        "abs_gap": 0.1994
+      },
+      {
+        "bin": "[0.9, 1.0]",
+        "count": 0,
+        "avg_confidence": null,
+        "empirical_positive_rate": null,
+        "abs_gap": null
+      }
+    ]
+  },
+  "weakness_notes": [
+    "Lowest per-category strict FLAG recall on held-out templates is `forbidden_promises` (recall=0.8649, F1=0.9276).",
+    "Weakest adversarial evasion mode is `leetspeak` (FLAG recall=0.9465, capture=0.9465).",
+    "Layer 2 TF-IDF+LR classifier scored `13680` ambiguous calls with ECE=`0.1249` because disjoint held-out wording shifts log-odds away from training n-grams."
+  ]
+}

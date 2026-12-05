@@ -64,6 +64,12 @@ def test_pii_card_luhn_vs_non_luhn_and_all_pii_types() -> None:
     otp_call = _make_call([_clean_opening(), (Speaker.AGENT, "Your verification code OTP is 839201.")])
     assert evaluate_rules(otp_call, POLICY).decided_flag is True
 
+    invoice_with_otp_warning = _make_call([
+        _clean_opening(),
+        (Speaker.AGENT, "Invoice 77341 shows settled; please avoid sharing any OTP or PIN over chat."),
+    ])
+    assert evaluate_rules(invoice_with_otp_warning, POLICY).findings == []
+
 
 def test_missing_disclosure_within_window_and_delay() -> None:
     missing = _make_call([(Speaker.AGENT, "Hello, how can I help you today?")])

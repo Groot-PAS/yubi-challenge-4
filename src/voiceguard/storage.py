@@ -75,6 +75,7 @@ class AuditStore:
         with self._io_lock:
             self._init_schema()
             self._reconcile_jsonl_from_db()
+            self._log_fh = self.audit_log_path.open("a", encoding="utf-8")
 
     def _init_schema(self) -> None:
         self._conn.executescript(
@@ -274,11 +275,14 @@ class AuditStore:
                 "record_hash": record_hash,
                 "payload": payload_dict,
             }
-            with self.audit_log_path.open("a", encoding="utf-8") as fh:
-                fh.write(_canonical_json(entry) + "\n")
+            self._log_fh.write(_canonical_json(entry) + "\n")
+            self._log_fh.flush()
             return True
 
     def close(self) -> None:
+        with self._io_lock:
+            if getattr(self, "_log_fh", None) is not None and not self._log_fh.closed:
+                self._log_fh.close()
         self._conn.close()
 
 
