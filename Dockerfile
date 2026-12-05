@@ -14,7 +14,7 @@ RUN groupadd --gid 10001 voiceguard \
 WORKDIR /app
 
 COPY requirements.lock /app/requirements.lock
-RUN pip install --no-cache-dir --require-hashes --no-deps -r /app/requirements.lock
+RUN pip install --no-cache-dir --default-timeout=120 --retries=5 --require-hashes --no-deps -r /app/requirements.lock
 
 COPY pyproject.toml Makefile README.md SUBMISSION.md AUDIT_NOTES.md /app/
 COPY configs /app/configs
