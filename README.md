@@ -1,18 +1,93 @@
 # VoiceGuard — AI Voice Agent Safety & Invariant Verification
 
-> Phase 6 update. Architecture diagram and benchmark numbers will be added in Phases 7–8.
+VoiceGuard is a deterministic-first, invariant-verified auditing pipeline for autonomous voice agents operating at 100,000+ daily calls. It continuously validates completed call transcripts against YAML-configured safety and compliance policies across six categories: PII leakage, missing disclosures, forbidden promises, consent/opt-out violations, abusive tone, and obeyed prompt injections.
 
-## Quick Start
+## Architecture
+
+```text
+Completed Call Stream (CallRecord / JSONL)
+        │
+        ▼
+┌─────────────────────────────────┐
+│ Bounded asyncio.Queue (maxsize) │  ◄── Backpressure (I9)
+└────────────────┬────────────────┘
+                 ▼
+     ┌───────────────────────┐
+     │  Async Worker Pool    │  ──► Malformed / Oversized / Exception ──► NEEDS_REVIEW (I6)
+     └───────────┬───────────┘
+                 ▼
+  ┌──────────────────────────────┐
+  │ Layer 1: Deterministic Rules │  (YAML policies, normalization, Luhn, spans)
+  └──────┬───────────────┬───────┘
+   FLAG / PASS     Ambiguous (soft signal)
+         │               ▼
+         │   ┌───────────────────────────────┐
+         │   │ Layer 2: Calibrated TF-IDF+LR │  (Offline synthetic TRAIN seed)
+         │   └──────┬───────────────┬────────┘
+         │   < 0.35 / >= 0.75   [0.35, 0.75)
+         │          │               ▼
+         │          │   ┌────────────────────────────┐
+         │          │   │ Layer 3: Pluggable Judge   │  (MockJudge default; --judge=llm)
+         │          │   └───────────┬────────────────┘
+         ▼          ▼               ▼
+     ┌───────────────────────────────────┐
+     │ Redactor (I7: masks all raw PII)  │
+     └─────────────────┬─────────────────┘
+                       ▼
+     ┌───────────────────────────────────┐
+     │ SQLite WAL (UNIQUE call_id) (I2)  │
+     │ + SHA-256 Hash-Chained JSONL (I5) │
+     └───────────────────────────────────┘
+```
+
+## Single Run Command
+
+Run the full end-to-end sample pipeline (trains/loads Layer 2 offline, audits 2,500 held-out calls, verifies the hash-chained audit log):
 
 ```bash
 make run
 ```
 
-## Run Tests
+To build and run inside a fresh pinned non-root Docker container:
 
 ```bash
-make test
+make docker-run
 ```
+
+## Other Commands
+
+| Command | Purpose |
+|---|---|
+| `make test` | Run all 44 unit, Hypothesis property, concurrency, and invariant tests |
+| `make bench` | Generate 100,000 held-out calls (`seed=90210`), audit end-to-end, save `results/` |
+| `make verify-log` | Verify SHA-256 hash chain and SQLite parity on `data/audit_log.jsonl` |
+
+Optional Layer 3 LLM judge (off by default; fails closed to `NEEDS_REVIEW` if unreachable):
+
+```bash
+python -m voiceguard.cli run --judge llm --llm-endpoint http://localhost:11434/api/generate
+```
+
+## Repository Map
+
+| Path | Description |
+|---|---|
+| `configs/policy.yaml` | Declarative policy rules, redaction template, and classifier ambiguity thresholds |
+| `src/datagen/generator.py` | Seeded synthetic call generator (`TRAIN` vs. disjoint `HELD_OUT`) + 6 adversarial evasions |
+| `src/voiceguard/models.py` | Strict Pydantic v2 data models (`CallRecord`, `Turn`, `EvidenceSpan`, `Finding`, `Verdict`) |
+| `src/voiceguard/config.py` | Validated YAML policy loader rejecting malformed configs and invalid regexes |
+| `src/voiceguard/normalize.py` | Unicode homoglyph, zero-width, mixed-case, and leetspeak normalizer with offset map |
+| `src/voiceguard/redaction.py` | Shared PII extractor (Luhn card, Aadhaar, phone, email, proximity OTP) & masker |
+| `src/voiceguard/rules.py` | Layer 1 deterministic rule engine across all 6 policy categories |
+| `src/voiceguard/classifier.py` | Layer 2 calibrated word+char TF-IDF + LogisticRegression classifier |
+| `src/voiceguard/judge.py` | Layer 3 `Judge` interface, offline `MockJudge`, and pluggable `LLMJudge` |
+| `src/voiceguard/evaluator.py` | 3-layer routing orchestrator, oversized-transcript guard, and fail-closed wrapper |
+| `src/voiceguard/pipeline.py` | Bounded-queue `asyncio` worker pool |
+| `src/voiceguard/storage.py` | SQLite WAL idempotent store, SHA-256 hash-chained JSONL log, and `verify_audit_log` |
+| `src/voiceguard/bench.py` | 100k held-out benchmark runner generating `results/*.json` and `results/*.md` |
+| `src/voiceguard/cli.py` | CLI entrypoint (`run`, `bench`, `verify-log`) |
+| `tests/` | Unit, Hypothesis property, and invariant test suites |
+| `results/` | Measured 100k held-out benchmark outputs (`benchmark_report.json`, `benchmark_report.md`) |
 
 ## Invariant Verification Matrix
 
@@ -28,3 +103,11 @@ make test
 | I8 | **Crash recovery**: mid-run `SIGKILL` + replay restart satisfies I1, I2, and I5 | [`test_i8_crash_recovery_mid_run_restart`](tests/test_invariants.py) |
 | I9 | **Backpressure**: slow consumer keeps queue depth and heap memory strictly bounded | [`test_i9_backpressure_bounded_memory_and_queue`](tests/test_invariants.py) |
 | Edge | Out-of-order arrival, malformed records, and oversized transcripts | [`test_out_of_order_malformed_and_oversized_streams`](tests/test_invariants.py) |
+
+## Measured Highlights (100k Held-Out Benchmark)
+
+From [`results/benchmark_report.md`](results/benchmark_report.md) inside `voiceguard:latest` (`eval_seed=90210`):
+- **Throughput / Latency**: `386.6` calls/sec (`258.651s` for 100k persisted calls), `p50=0.6556ms`, `p95=10.8357ms`, `p99=12.6933ms`.
+- **Detection (`FLAG`)**: Precision `1.0000`, Recall `0.9548`, F1 `0.9769`, Clean-call FPR `0.0000`.
+- **Adversarial subset (`8,033` calls)**: `FLAG` recall `0.9859`.
+- **Fresh container `make run` (2,500 calls + train + `verify-log`)**: `18.89s` wall time.
